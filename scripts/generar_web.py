@@ -4,7 +4,8 @@
 - Actualiza data/historico.json: fecha en que se vio cada repo por primera vez y
   sus estrellas en las últimas ejecuciones (una al mes).
 - Escribe data/novedades.json: repos que aparecen por primera vez en el último mes.
-- Escribe docs/indice_en.json: texto original y topics de cada repo, para el buscador.
+- Escribe docs/indice_en.json: para el buscador, texto original, topics, nombres de
+  skills y lo más importante del resumen de cada repo.
 - Escribe docs/ideas.json: panorama de huecos por tema y dominio (ver ideas.py).
 - Escribe docs/datos.json: versión reducida (campos cortos) que carga la web, y
   docs/detalles/00..ff.json: el resto de cada ficha, repartido por el SHA-1 del
@@ -43,6 +44,8 @@ RESUMENES = RAIZ / "data" / "cache_resumenes.json"
 TRADUCCIONES_CLAUDE = RAIZ / "data" / "traducciones_claude.json"
 MAX_SKILLS_SH = 12    # nombres de skills de skills.sh que se enseñan por repo
 MAX_ORIGINAL = 300    # caracteres de la descripción original que se indexan
+MAX_RESUMEN_BUSCAR = 300
+MAX_SKILLS_BUSCAR = 40
 INSTANTANEAS_GUARDADAS = 8
 # La ejecución es mensual (el mes más corto: 28 días). Con 25 días, lo visto en la
 # ejecución anterior ya no cuenta como novedad, y una ejecución manual a mitad de
@@ -153,7 +156,7 @@ def main() -> None:
         # Texto extra para el buscador: descripción original (si no está ya en español)
         # y topics, que están en inglés. Va en un fichero aparte que la web carga después.
         extra = [] if repo.get("idioma") == "es" else [original[:MAX_ORIGINAL]]
-        indice_en.append(a_busqueda(" ".join(extra + list(repo.get("topics") or []))))
+        extra += list(repo.get("topics") or []) + list(repo.get("skills_sh") or [])[:MAX_SKILLS_BUSCAR]
         # Ficha: se descarga solo al abrir el repo.
         detalle = {
             "f": repo.get("forks", 0),
@@ -200,6 +203,9 @@ def main() -> None:
         if remotos:
             detalle["rt"] = remotos[:2]
         detalles.setdefault(trozo(clave), {})[clave] = detalle
+        # También se busca en lo que hace según el README (ya en español).
+        texto_resumen = " ".join([resumen.get("q") or "", *(resumen.get("c") or [])])[:MAX_RESUMEN_BUSCAR]
+        indice_en.append(a_busqueda(" ".join([*extra, texto_resumen])))
         if nuevo:
             entrada["nv"] = 1
             novedades.append({"nombre": repo["nombre"], "url": repo["url"],

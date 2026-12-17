@@ -2,7 +2,8 @@
 
 Lee data/raw/unido.json y escribe data/catalogo.json.
 
-- Tipo (puede haber varios): lista awesome, skill, servidor MCP o programa.
+- Tipo (puede haber varios): lista awesome, skill, servidor MCP o programa; y además
+  «plugin» si lo dicen sus topics.
 - Dominio (puede haber varios): por palabras clave en nombre, descripción y topics.
 - Licencia: uso libre / otra (revisar) / sin licencia (no reutilizable).
 - Semáforo: puntuación ORIENTATIVA de confianza (no es un análisis de seguridad
@@ -29,6 +30,8 @@ LISTAS_SKILLS = {
     "travisvn/awesome-claude-skills", "ComposioHQ/awesome-claude-skills",
     "VoltAgent/awesome-agent-skills", "BehiSecc/awesome-claude-skills",
 }
+TOPICS_PLUGIN = {"claude-plugin", "claude-plugins", "claude-code-plugin", "claude-code-plugins",
+                 "claude-plugin-marketplace", "claude-code-plugin-marketplace"}
 LISTAS_MCP = {"punkpeye/awesome-mcp-servers", "wong2/awesome-mcp-servers"}
 
 # Palabras clave por dominio (se buscan como palabras completas, sin distinguir
@@ -92,7 +95,10 @@ def tipos(repo: dict) -> list[str]:
     if ("mcp" in nombre or any("mcp" in t or t == "model-context-protocol" for t in topics)
             or "registro-mcp" in repo.get("fuentes", []) or listas & LISTAS_MCP):
         resultado.append("mcp")
-    return resultado or ["programa"]
+    resultado = resultado or ["programa"]
+    if topics & TOPICS_PLUGIN:                 # además de lo que sea, es un plugin de Claude
+        resultado.append("plugin")
+    return resultado
 
 
 def dominios(repo: dict) -> tuple[list[str], dict[str, list[str]]]:

@@ -173,6 +173,12 @@ novedades.
   para no retrasar la carga. Medido con datos reales: «finanzas» 69 → 562 repos, «deporte»
   7 → 104. Otros idiomas se descartaron: el 88 % de las descripciones ya es inglés y el chino,
   ruso y japonés ya se traducen al español.
+- **Precisión de la búsqueda** (2026-12-17): las palabras y equivalentes de ≤3 letras son *palabra
+  entera* («cad» encontraba «cada» y «sap» encontraba «whatsapp»). `"frase"` y `-excluir` se tratan en
+  `separar`. Sin orden elegido a mano (`ordenElegido`), al buscar se ordena por `puntuar` (coincidencia
+  + log10 de estrellas: sin eso subían repos basura con palabras clave en el nombre). `indice_en.json`
+  lleva además nombres de skills y `q`/`c` del resumen. El tipo `plugin` sale de `TOPICS_PLUGIN`
+  (`clasificar.py`) y se suma a los demás tipos.
 - **Resúmenes** (`scripts/resumir.py`, sin IA ni claves): se eligió la opción gratuita (extracción por
   reglas) en vez de la API de Claude. Campos: `q` para qué sirve (primer párrafo de texto del README,
   se omite si repite la descripción de GitHub; `qo` guarda el original), `c` viñetas de la sección

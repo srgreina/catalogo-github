@@ -1,6 +1,6 @@
 "use strict";
 
-const TIPOS = { mcp: "Servidor MCP", skill: "Skill", programa: "Programa", lista: "Lista awesome" };
+const TIPOS = { mcp: "Servidor MCP", skill: "Skill", programa: "Programa", plugin: "Plugin", lista: "Lista awesome" };
 const DOMINIOS = {
   construccion_energia: "Construcción y energía",
   finanzas_inversion: "Finanzas",
@@ -26,6 +26,7 @@ const estado = {
   pestana: "catalogo",
   texto: "",
   orden: "estrellas",
+  ordenElegido: false,     // si no, al buscar se ordena por relevancia
   ordenSkills: "estrellas",
   filtros: { tipo: new Set(), dominio: new Set(), semaforo: new Set(), fuente: new Set() },
   estrellas: 0,
@@ -132,8 +133,9 @@ async function cargar() {
    en el texto (con espacios para respetar el inicio de palabra) y «texto» lo que se
    enseña al usuario. Si termina en «!», solo vale la palabra exacta. */
 function compilar(alternativa) {
-  const exacta = alternativa.endsWith("!");
-  const texto = limpiar(exacta ? alternativa.slice(0, -1) : alternativa);
+  const sinMarca = alternativa.endsWith("!") ? alternativa.slice(0, -1) : alternativa;
+  const texto = limpiar(sinMarca);
+  const exacta = sinMarca !== alternativa || texto.length <= 3;
   return { patron: exacta ? ` ${texto} ` : ` ${texto}`, texto };
 }
 
@@ -190,13 +192,26 @@ function variantes(palabra) {
   return v;
 }
 
-/* Convierte lo escrito en «grupos». Cada grupo es una palabra (o frase del glosario,
-   como «hoja de cálculo») con sus alternativas: `es` son las formas en español (se
-   buscan como trozo de texto) y `en` los equivalentes del glosario. Un repo cumple la
-   búsqueda si cumple todos los grupos, y un grupo se cumple con cualquier alternativa. */
-function interpretar(texto, forzar = false) {
-  const tokens = limpiar(texto).split(" ").filter(Boolean);
-  const usarGlosario = glosario && (estado.ampliar || forzar);
+/* Aparta lo que va entre comillas (frase exacta) y lo que empieza por «-» (excluir). */
+function separar(texto) {
+  const frases = [], fuera = [];
+  const resto = String(texto)
+    .replace(/[“”«»]/g, '"')
+    .replace(/(-?)"([^"]+)"/g, (_, menos, f) => { (menos ? fuera : frases).push(limpiar(f)); return " "; })
+    .replace(/(^|\s)-(\S+)/g, (_, espacio, p) => { fuera.push(limpiar(p)); return " "; });
+  return { resto, frases: frases.filter(Boolean), fuera: fuera.filter(Boolean) };
+}
+
+/* Un grupo: una palabra (o frase) con sus alternativas. `es` son patrones de lo escrito y
+   `en` los equivalentes del glosario. Las palabras de 3 letras o menos («sap», «bim», «ia»)
+   solo valen como palabra entera (o su plural): así «sap» no encuentra «whatsapp». */
+function grupo(formas, en = []) {
+  const p = formas[0];
+  return { es: p.length <= 3 ? [` ${p} `, ` ${p}s `] : formas, en };
+}
+
+/* Convierte palabras sueltas en grupos, usando las frases del glosario («hoja de cálculo»). */
+function agrupar(tokens, usarGlosario) {
   const grupos = [];
   let i = 0;
   while (i < tokens.length) {
@@ -212,14 +227,29 @@ function interpretar(texto, forzar = false) {
       }
     }
     if (encontrado) {
-      grupos.push({ es: variantes(encontrado.frase.join(" ")), en: encontrado.equivalentes });
+      grupos.push(grupo(variantes(encontrado.frase.join(" ")), encontrado.equivalentes));
       i += encontrado.largo;
     } else {
-      grupos.push({ es: variantes(tokens[i]), en: [] });
+      grupos.push(grupo(variantes(tokens[i])));
       i += 1;
     }
   }
   return grupos;
+}
+
+/* Convierte lo escrito en grupos. Un repo cumple la búsqueda si cumple todos los grupos
+   (y ninguno de los excluidos); un grupo se cumple con cualquiera de sus alternativas. */
+function interpretar(texto, forzar = false) {
+  const { resto, frases, fuera } = separar(texto);
+  const usarGlosario = glosario && (estado.ampliar || forzar);
+  const grupos = agrupar(limpiar(resto).split(" ").filter(Boolean), usarGlosario);
+  for (const f of frases) grupos.push({ es: [` ${f}`], en: [] });
+  for (const f of fuera) grupos.push(...agrupar(f.split(" "), usarGlosario).map((g) => ({ ...g, no: true })));
+  return grupos;
+}
+
+function cumple(h, g) {
+  return g.es.some((a) => h.includes(a)) || g.en.some((a) => h.includes(a.patron));
 }
 
 function coincide(r, grupos) {
@@ -227,29 +257,29 @@ function coincide(r, grupos) {
   // _h = texto en español + texto en inglés unidos (se crea la primera vez que hace
   // falta): así cada alternativa se busca una sola vez por repo.
   const h = indiceEn && estado.ampliar ? (r._h ??= r._q + indiceEn[r._i]) : r._q;
-  return grupos.every((g) =>
-    g.es.some((a) => h.includes(a)) || g.en.some((a) => h.includes(a.patron)));
+  return grupos.every((g) => (g.no ? !cumple(h, g) : cumple(h, g)));
 }
 
 /* Más puntos cuanto más «a la vista» está lo buscado: nombre 4, descripción 3 (lo
-   escrito) o 2 (equivalente en inglés), y solo en el texto original o los topics 1. */
+   escrito) o 2 (equivalente en inglés), y solo en el resto de textos 1. Se suma la
+   popularidad (de 0,8 con 5 estrellas a 5 con 100.000). */
 function puntuar(r) {
-  const ei = indiceEn && estado.ampliar ? indiceEn[r._i] : "";
   let total = 0;
   for (const g of estado.grupos) {
+    if (g.no) continue;
     total += g.es.some((a) => r._n.includes(a)) || g.en.some((a) => r._n.includes(a.patron)) ? 4
       : g.es.some((a) => r._q.includes(a)) ? 3
       : g.en.some((a) => r._q.includes(a.patron)) ? 2
-      : ei ? 1 : 0;
+      : 1;
   }
-  return total;
+  return total + Math.log10(r.s + 1);
 }
 
 /* Línea bajo el buscador que cuenta qué se ha ampliado, y deja volver a «solo español». */
 function pintarAmplia() {
   const el = $("#amplia");
   const reales = estado.ampliar ? estado.grupos : interpretar(estado.texto, true);
-  const terminos = [...new Set(reales.flatMap((g) => g.en.map((a) => a.texto)))];
+  const terminos = [...new Set(reales.filter((g) => !g.no).flatMap((g) => g.en.map((a) => a.texto)))];
   if (!estado.texto.trim() || !glosario || !terminos.length) { el.hidden = true; return; }
   const lista = terminos.slice(0, 8).join(", ") + (terminos.length > 8 ? "…" : "");
   el.innerHTML = estado.ampliar
@@ -281,7 +311,11 @@ function filtrar() {
 }
 
 function ordenar(lista) {
-  const orden = estado.pestana === "skills" ? estado.ordenSkills : estado.orden;
+  let orden = estado.pestana === "skills" ? estado.ordenSkills : estado.orden;
+  if (estado.pestana !== "skills") {
+    if (!estado.ordenElegido) orden = estado.grupos.some((g) => !g.no) ? "relevancia" : "estrellas";
+    $("#orden").value = orden;
+  }
   const porEstrellas = (a, b) => b.s - a.s;
   if (orden === "relevancia") lista.forEach((r) => { r._rel = puntuar(r); });
   const criterios = {
@@ -382,7 +416,7 @@ function textoFiltros() {
   if (estado.estrellas) p.set("e", estado.estrellas);
   if (estado.actividad) p.set("a", estado.actividad);
   if (estado.licencia) p.set("l", estado.licencia);
-  if (estado.orden !== "estrellas") p.set("o", estado.orden);
+  if (estado.ordenElegido) p.set("o", estado.orden);
   if (estado.ordenSkills !== "estrellas") p.set("os", estado.ordenSkills);
   if (estado.soloFavoritos) p.set("fav", "1");
   if (!estado.ampliar) p.set("ses", "1");       // «solo español»
@@ -413,6 +447,7 @@ function leerFiltros() {
   estado.actividad = Number(opcion("#f-actividad", p.get("a") || 0, "0"));
   estado.licencia = opcion("#f-licencia", p.get("l") || "", "");
   estado.orden = opcion("#orden", p.get("o") || "estrellas", "estrellas");
+  estado.ordenElegido = p.has("o");
   estado.ordenSkills = p.get("os") === "subida" ? "subida" : "estrellas";
   estado.soloFavoritos = p.get("fav") === "1";
   estado.ampliar = p.get("ses") !== "1";
@@ -745,7 +780,11 @@ document.querySelectorAll("[data-filtro]").forEach((grupo) => {
 $("#f-estrellas").addEventListener("change", (ev) => { estado.estrellas = Number(ev.target.value); actualizar(); });
 $("#f-actividad").addEventListener("change", (ev) => { estado.actividad = Number(ev.target.value); actualizar(); });
 $("#f-licencia").addEventListener("change", (ev) => { estado.licencia = ev.target.value; actualizar(); });
-$("#orden").addEventListener("change", (ev) => { estado.orden = ev.target.value; actualizar(); });
+$("#orden").addEventListener("change", (ev) => {
+  estado.orden = ev.target.value;
+  estado.ordenElegido = true;
+  actualizar();
+});
 $("#f-favoritos").addEventListener("change", (ev) => { estado.soloFavoritos = ev.target.checked; actualizar(); });
 $("#descargar").addEventListener("click", descargarCSV);
 
@@ -764,6 +803,8 @@ $("#limpiar").addEventListener("click", () => {
   estado.actividad = 0;
   estado.licencia = "";
   estado.soloFavoritos = false;
+  estado.orden = "estrellas";
+  estado.ordenElegido = false;
   actualizar();
 });
 

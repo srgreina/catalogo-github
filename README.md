@@ -96,6 +96,10 @@ fintech) y se busca también en los topics y en la descripción original (`docs/
 que la web carga en segundo plano). Bajo el cuadro se ve qué se ha ampliado y un botón
 «Solo español». El orden «Más relevantes» puntúa más el nombre que la descripción y los topics.
 Para añadir términos basta con editar el glosario.
+También se puede buscar una `"frase exacta"` o excluir con `-palabra`; las palabras de 3 letras o
+menos solo valen enteras; al buscar se ordena por relevancia (coincidencia más popularidad) salvo que
+elijas otro orden; y el índice incluye los nombres de las skills y lo esencial del resumen del README.
+Hay además un tipo **Plugin** (según los topics de GitHub).
 
 Funciones de la web: buscador y filtros (que se guardan en la dirección `#…` para
 compartirlos y se recuerdan en el navegador), orden por estrellas, semáforo,
